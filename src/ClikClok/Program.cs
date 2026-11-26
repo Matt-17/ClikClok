@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Help;
 using ClikClok;
 
 DotEnv.Load(Path.Combine(Environment.CurrentDirectory, ".env"));
@@ -13,6 +14,7 @@ root.Subcommands.Add(AccountsCommand());
 root.Subcommands.Add(LogoutCommand());
 root.Subcommands.Add(UploadCommand());
 root.Subcommands.Add(StatusCommand());
+root.SetAction(parse => new HelpAction().Invoke(parse));
 
 return await root.Parse(args).InvokeAsync();
 
