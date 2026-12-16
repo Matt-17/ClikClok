@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ClikClok.Gui/ClikClok.Gui.csproj" />
+    <Project Path="src/ClikClok/ClikClok.csproj" />
+  </Folder>
+</Solution>

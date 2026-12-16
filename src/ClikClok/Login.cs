@@ -42,24 +42,33 @@ static class Login
             : "open";
         if (link == "copy" && Clipboard.TrySet(url))
         {
-            Console.WriteLine("The login link is on the clipboard: paste it into your browser and log in with the TikTok account.");
-            Console.WriteLine(url);
+            Output.Line("The login link is on the clipboard: paste it into your browser and log in with the TikTok account.");
+            Output.Line(url);
         }
         else
         {
-            Console.WriteLine("Log in with the TikTok account in your browser. If it does not open, visit:");
-            Console.WriteLine(url);
+            Output.Line("Log in with the TikTok account in your browser. If it does not open, visit:");
+            Output.Line(url);
             OpenBrowser(url);
         }
+        Output.Event("login_url", new { url });
 
-        var context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromMinutes(5), ct);
+        HttpListenerContext context;
+        try
+        {
+            context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromMinutes(5), ct);
+        }
+        catch (TimeoutException)
+        {
+            throw new UserError("Login timed out: nobody logged in within 5 minutes.");
+        }
         var query = context.Request.QueryString;
         var error = query["error"];
         var code = query["code"];
         var ok = error is null && code is not null && query["state"] == state;
         await Respond(context.Response, ok
             ? "ClikClok is connected. You can close this window."
-            : "ClikClok could not connect. See the terminal for details.");
+            : "ClikClok could not connect. See ClikClok for details.");
 
         if (error is not null)
             throw new UserError($"Login failed: {error} {query["error_description"]}");

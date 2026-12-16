@@ -141,6 +141,7 @@ sealed record TokenResponse(
 sealed record CreatorInfo(
     string CreatorUsername,
     string CreatorNickname,
+    string? CreatorAvatarUrl,
     string[] PrivacyLevelOptions,
     bool CommentDisabled,
     bool DuetDisabled,

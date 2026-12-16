@@ -64,8 +64,8 @@ static class Upload
                 }
                 .Where(x => x.Value is not null).Select(x => x.Name).ToArray();
             if (ignored.Length > 0)
-                Console.WriteLine($"Draft mode: {string.Join(", ", ignored)} ignored; you set these in the TikTok app.");
-            Console.WriteLine($"Sending {o.Video.Name} to the TikTok inbox of @{account.Name}.");
+                Output.Line($"Draft mode: {string.Join(", ", ignored)} ignored; you set these in the TikTok app.");
+            Output.Line($"Sending {o.Video.Name} to the TikTok inbox of @{account.Name}.");
             target = await api.InitDraft(accessToken, source, ct);
         }
         else
@@ -76,14 +76,24 @@ static class Upload
             target = await api.InitDirectPost(accessToken, postInfo, source, ct);
         }
 
-        await api.UploadFile(target.UploadUrl, o.Video.FullName, source,
-            sent => Console.Write($"\rUploading {sent * 100 / o.Video.Length,3}%"), ct);
-        Console.WriteLine();
-        Console.WriteLine($"Publish id: {target.PublishId}");
+        var lastPercent = -1L;
+        await api.UploadFile(target.UploadUrl, o.Video.FullName, source, sent =>
+        {
+            var percent = sent * 100 / o.Video.Length;
+            if (percent == lastPercent)
+                return;
+            lastPercent = percent;
+            if (!Output.Json)
+                Console.Write($"\rUploading {percent,3}%");
+            Output.Event("progress", new { percent });
+        }, ct);
+        Output.Line();
+        Output.Line($"Publish id: {target.PublishId}");
+        Output.Event("uploaded", new { publishId = target.PublishId });
 
         if (o.NoWait)
         {
-            Console.WriteLine("TikTok is processing the video. Check with 'clikclok status'.");
+            Output.Line("TikTok is processing the video. Check with 'clikclok status'.");
             return;
         }
         await WaitForResult(api, settings, account, target.PublishId, ct);
@@ -92,25 +102,31 @@ static class Upload
     public static async Task WaitForResult(TikTokApi api, Settings settings, Account account, string publishId,
         CancellationToken ct)
     {
-        Console.WriteLine("TikTok is processing the video; it can take a few minutes to show up.");
+        Output.Line("TikTok is processing the video; it can take a few minutes to show up.");
         var deadline = DateTimeOffset.UtcNow.AddMinutes(15);
         string? last = null;
         while (true)
         {
             var status = await api.GetStatus(await Tokens.Get(settings, api, account, ct), publishId, ct);
             if (status.Status != last)
-                Console.WriteLine($"  {status.Status}");
+            {
+                Output.Line($"  {status.Status}");
+                Output.Event("status", new { status = status.Status });
+            }
             last = status.Status;
 
             switch (status.Status)
             {
                 case "PUBLISH_COMPLETE":
-                    Console.WriteLine(status.PublicPostIds is [var id, ..]
-                        ? $"Published: https://www.tiktok.com/@{account.Name}/video/{id}"
-                        : "Published.");
+                    var url = status.PublicPostIds is [var id, ..]
+                        ? $"https://www.tiktok.com/@{account.Name}/video/{id}"
+                        : null;
+                    Output.Line(url is null ? "Published." : $"Published: {url}");
+                    Output.Event("published", new { url });
                     return;
                 case "SEND_TO_USER_INBOX":
-                    Console.WriteLine("The draft is in your TikTok inbox. Open the TikTok app to finish and post it.");
+                    Output.Line("The draft is in your TikTok inbox. Open the TikTok app to finish and post it.");
+                    Output.Event("inbox");
                     return;
                 case "FAILED":
                     throw new UserError($"TikTok rejected the video: {status.FailReason}");
@@ -121,6 +137,10 @@ static class Upload
             await Task.Delay(TimeSpan.FromSeconds(3), ct);
         }
     }
+
+    /// <summary>The visibilities the account allows, as --visibility values, in the order of the choices.</summary>
+    public static string[] VisibilityValues(CreatorInfo creator) =>
+        [.. Visibilities.Where(v => creator.PrivacyLevelOptions.Contains(v.Api)).Select(v => v.Value)];
 
     public static Account ResolveAccount(Settings settings, string? name)
     {
@@ -141,8 +161,8 @@ static class Upload
         CancellationToken ct)
     {
         var creator = await api.GetCreatorInfo(accessToken, ct);
-        Console.WriteLine($"Posting to @{creator.CreatorUsername} ({creator.CreatorNickname})");
-        Console.WriteLine($"Video: {o.Video.Name} · " + (duration is { } length ? $"{length.TotalSeconds:0.0} s · " : "") +
+        Output.Line($"Posting to @{creator.CreatorUsername} ({creator.CreatorNickname})");
+        Output.Line($"Video: {o.Video.Name} · " + (duration is { } length ? $"{length.TotalSeconds:0.0} s · " : "") +
                           $"{o.Video.Length / 1_000_000.0:0.0} MB");
         // The creator sees what is posted: the video opens in the system's player on request.
         if (o.Preview || (Prompt.Interactive && !o.Yes && Prompt.YesNo("--preview", "Open the video to check it first?")))
@@ -193,7 +213,7 @@ static class Upload
         var ownBrand = commercial is "own-brand" or "both";
         var branded = IsBranded(commercial);
         if (ownBrand || branded)
-            Console.WriteLine(branded
+            Output.Line(branded
                 ? "Your video will be labeled \"Paid partnership\"."
                 : "Your video will be labeled \"Promotional content\".");
 
@@ -205,18 +225,18 @@ static class Upload
             ? $"By posting, you agree to TikTok's Branded Content Policy ({BrandedContentPolicyUrl}) and Music Usage Confirmation ({MusicUsageUrl})."
             : $"By posting, you agree to TikTok's Music Usage Confirmation ({MusicUsageUrl}).";
         if (o.ConfirmMusicUsage)
-            Console.WriteLine(declaration);
+            Output.Line(declaration);
         else if (!Prompt.YesNo("--confirm-music-usage", declaration + " Agree?"))
             throw new UserError("Not posted: the declaration was not accepted.");
 
         if (Prompt.Interactive && !o.Yes)
         {
-            Console.WriteLine();
-            Console.WriteLine($"  Account     @{creator.CreatorUsername}");
-            Console.WriteLine($"  Caption     {(caption.Length == 0 ? "(none)" : caption)}");
-            Console.WriteLine($"  Visibility  {visibility.Label}");
-            Console.WriteLine($"  Comments {OnOff(comments)}, duet {OnOff(duet)}, stitch {OnOff(stitch)}");
-            Console.WriteLine($"  Commercial  {commercial}, AI-generated {(aiGenerated ? "yes" : "no")}");
+            Output.Line();
+            Output.Line($"  Account     @{creator.CreatorUsername}");
+            Output.Line($"  Caption     {(caption.Length == 0 ? "(none)" : caption)}");
+            Output.Line($"  Visibility  {visibility.Label}");
+            Output.Line($"  Comments {OnOff(comments)}, duet {OnOff(duet)}, stitch {OnOff(stitch)}");
+            Output.Line($"  Commercial  {commercial}, AI-generated {(aiGenerated ? "yes" : "no")}");
             if (!Prompt.YesNo("--yes", "Post now?"))
                 throw new UserError("Not posted.");
         }
@@ -229,7 +249,7 @@ static class Upload
     {
         if (disabledByCreator)
         {
-            Console.WriteLine($"{char.ToUpper(what[0])}{what[1..]}: off (turned off in the account's TikTok settings)");
+            Output.Line($"{char.ToUpper(what[0])}{what[1..]}: off (turned off in the account's TikTok settings)");
             return false;
         }
         return given is { } value ? value == "on" : Prompt.YesNo(option, $"Allow {what}?");
@@ -242,7 +262,7 @@ static class Upload
             var caption = Prompt.Text("--caption", "Caption (hashtags included, may be empty)", allowEmpty: true);
             if (caption.Length <= MaxCaptionLength)
                 return caption;
-            Console.WriteLine($"That is {caption.Length} characters; TikTok allows {MaxCaptionLength}.");
+            Output.Line($"That is {caption.Length} characters; TikTok allows {MaxCaptionLength}.");
         }
     }
 
@@ -258,7 +278,7 @@ static class Upload
         }
         catch (Exception e)
         {
-            Console.WriteLine($"Could not open the video ({e.Message}); open {path} to check it.");
+            Output.Line($"Could not open the video ({e.Message}); open {path} to check it.");
         }
     }
 }

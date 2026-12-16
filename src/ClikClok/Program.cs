@@ -14,9 +14,18 @@ root.Subcommands.Add(AccountsCommand());
 root.Subcommands.Add(LogoutCommand());
 root.Subcommands.Add(UploadCommand());
 root.Subcommands.Add(StatusCommand());
+root.Subcommands.Add(CreatorInfoCommand());
 root.SetAction(parse => new HelpAction().Invoke(parse));
+var json = new Option<bool>("--json")
+{
+    Description = "Write one JSON object per line instead of text (for scripts and ClikClok GUI)",
+    Recursive = true,
+};
+root.Options.Add(json);
 
-return await root.Parse(args).InvokeAsync();
+var parsed = root.Parse(args);
+Output.Json = parsed.GetValue(json);
+return await parsed.InvokeAsync();
 
 Command ConfigureCommand()
 {
@@ -55,10 +64,11 @@ Command LoginCommand()
         if (parse.GetValue(local))
             Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, SettingsStore.LocalFolder));
         var account = await Login.Run(SettingsStore.Load(), api, parse.GetValue(name), parse.GetValue(link), ct);
-        Console.WriteLine($"Connected @{account.Name}" + (account.DisplayName is null ? "" : $" ({account.DisplayName})") +
-                          $" in {SettingsStore.Directory}");
+        Output.Line($"Connected @{account.Name}" + (account.DisplayName is null ? "" : $" ({account.DisplayName})") +
+                    $" in {SettingsStore.Directory}");
         if (!account.HasScope("video.publish"))
-            Console.WriteLine("Direct posting was not granted; only --mode draft works for this account.");
+            Output.Line("Direct posting was not granted; only --mode draft works for this account.");
+        Output.Event("connected", AccountJson(account));
     }));
     return command;
 }
@@ -70,13 +80,53 @@ Command AccountsCommand()
     {
         var settings = SettingsStore.Load();
         if (settings.Accounts.Count == 0)
-            Console.WriteLine("No accounts connected. Run 'clikclok login'.");
+            Output.Line("No accounts connected. Run 'clikclok login'.");
         foreach (var a in settings.Accounts)
-            Console.WriteLine($"@{a.Name,-24} {a.DisplayName,-24} login valid until {a.RefreshTokenExpiresAt.LocalDateTime:yyyy-MM-dd}  [{a.Scope}]");
+            Output.Line($"@{a.Name,-24} {a.DisplayName,-24} login valid until {a.RefreshTokenExpiresAt.LocalDateTime:yyyy-MM-dd}  [{a.Scope}]");
+        Output.Event("accounts", new { accounts = settings.Accounts.Select(AccountJson) });
         await Task.CompletedTask;
     }));
     return command;
 }
+
+Command CreatorInfoCommand()
+{
+    var account = new Option<string?>("--account", "-a") { Description = "Account to query" };
+    var command = new Command("creator-info",
+        "Show what the account may post right now: nickname, allowed visibilities, interactions, maximum video length")
+        { account };
+    command.SetAction((parse, ct) => Run(async _ =>
+    {
+        var settings = SettingsStore.Load();
+        var found = Upload.ResolveAccount(settings, parse.GetValue(account));
+        var info = await api.GetCreatorInfo(await Tokens.Get(settings, api, found, ct), ct);
+        Output.Line($"@{info.CreatorUsername} ({info.CreatorNickname})");
+        Output.Line($"Visibilities: {string.Join(", ", info.PrivacyLevelOptions)}");
+        Output.Line($"Comments {(info.CommentDisabled ? "off" : "allowed")}, duets {(info.DuetDisabled ? "off" : "allowed")}, " +
+                    $"stitches {(info.StitchDisabled ? "off" : "allowed")}; videos up to {info.MaxVideoPostDurationSec} s");
+        Output.Event("creator_info", new
+        {
+            account = found.Name,
+            username = info.CreatorUsername,
+            nickname = info.CreatorNickname,
+            avatarUrl = info.CreatorAvatarUrl,
+            visibilities = Upload.VisibilityValues(info),
+            commentDisabled = info.CommentDisabled,
+            duetDisabled = info.DuetDisabled,
+            stitchDisabled = info.StitchDisabled,
+            maxVideoSeconds = info.MaxVideoPostDurationSec,
+        });
+    }));
+    return command;
+}
+
+static object AccountJson(Account a) => new
+{
+    name = a.Name,
+    displayName = a.DisplayName,
+    canDirectPost = a.HasScope("video.publish"),
+    loginValidUntil = a.RefreshTokenExpiresAt,
+};
 
 Command LogoutCommand()
 {
@@ -97,7 +147,8 @@ Command LogoutCommand()
         }
         settings.Accounts.Remove(found);
         SettingsStore.Save(settings);
-        Console.WriteLine($"Disconnected @{found.Name}.");
+        Output.Line($"Disconnected @{found.Name}.");
+        Output.Event("disconnected", new { name = found.Name });
     }));
     return command;
 }
@@ -182,7 +233,12 @@ static async Task<int> Run(Func<CancellationToken, Task> action)
     }
     catch (Exception e) when (e is UserError or TikTokException)
     {
-        Console.Error.WriteLine(e.Message);
+        Output.Error(e.Message);
+        return 1;
+    }
+    catch (HttpRequestException e)
+    {
+        Output.Error($"Could not reach TikTok: {e.Message}");
         return 1;
     }
 }

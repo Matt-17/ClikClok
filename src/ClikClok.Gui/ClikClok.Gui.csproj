@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Windows window for ClikClok: every TikTok call goes through clikclok.exe (next to this exe, else on PATH). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ClikClok.Gui</RootNamespace>
+    <AssemblyName>clikclok-gui</AssemblyName>
+    <Product>ClikClok</Product>
+    <Description>Upload videos to TikTok through the official Content Posting API.</Description>
+    <ApplicationIcon>..\..\assets\clikclok.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <!-- Debug builds get the matching clikclok.exe next to them, so F5 never runs an older tool from PATH. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <ProjectReference Include="..\ClikClok\ClikClok.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyCommandLineTool" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+    <ItemGroup>
+      <_ClikClokCli Include="..\ClikClok\bin\$(Configuration)\net10.0\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ClikClokCli)" DestinationFiles="@(_ClikClokCli->'$(OutDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\clikclok.ico" LogicalName="clikclok.ico" />
+  </ItemGroup>
+
+</Project>

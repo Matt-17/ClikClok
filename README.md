@@ -1,7 +1,8 @@
 # ClikClok
 
 .NET 10 command line tool that uploads videos to TikTok through the official
-[Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started).
+[Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started), plus a small Windows
+window (`clikclok-gui.exe`) for the same steps without a terminal.
 It works with several TikTok accounts. Website: <https://code-ix.de/clikclok>
 
 ## Install
@@ -10,19 +11,28 @@ It works with several TikTok accounts. Website: <https://code-ix.de/clikclok>
 dotnet tool install -g ClikClok     # Windows, macOS, Linux with the .NET 10 SDK
 ```
 
-Or download `clikclok.exe` from the [latest release](https://github.com/Matt-17/ClikClok/releases/latest).
-Then connect your account with `clikclok login` and upload with `clikclok upload video.mp4`.
+Or download the zip from the [latest release](https://github.com/Matt-17/ClikClok/releases/latest): it holds
+`clikclok.exe` and `clikclok-gui.exe`. Then connect your account with `clikclok login` and upload with
+`clikclok upload video.mp4`, or start `clikclok-gui.exe` and do both in the window.
+
+## Windows window
+
+`clikclok-gui.exe` adds and removes accounts, shows a preview of the video and asks for every post setting
+TikTok requires (title, who can view it, comments/duet/stitch, content disclosure, AI-generated label) with
+nothing preset, then posts and shows the result. It runs `clikclok.exe` for all TikTok calls: the one next to
+it, otherwise the one on `PATH`. A video file given on its command line (or dropped on the window) is
+preselected.
 
 ## Build from source
 
 ```
-dotnet build src/ClikClok
+dotnet build ClikClok.slnx
 dotnet pack src/ClikClok -o nupkg
 dotnet tool install -g ClikClok --add-source ./nupkg
 ```
 
-Releases are built by `.github/workflows/release.yml` when a tag `vX.Y.Z` matching the project version is
-pushed. It needs the repository secrets `CLIKCLOK_CLIENT_KEY` and `CLIKCLOK_CLIENT_SECRET`. nuget.org uses Trusted
+Releases are built by `.github/workflows/release.yml` when a tag `vX.Y.Z` matching the version in
+`src/Directory.Build.props` is pushed. It needs the repository secrets `CLIKCLOK_CLIENT_KEY` and `CLIKCLOK_CLIENT_SECRET`. nuget.org uses Trusted
 Publishing (policy for repository `Matt-17/ClikClok`, workflow `release.yml`, environment `NuGet`) with the
 repository variable `NUGET_USER`.
 
@@ -63,8 +73,13 @@ clikclok upload video.mp4 -a crayondraw0 -m direct -c "Caption #tag" -v public \
   --comments on --duet off --stitch off --commercial none --ai-generated yes --confirm-music-usage -y
   # -p / --preview opens the video in the player first; asked in the terminal unless -y
 clikclok status <publish-id> -a crayondraw0
+clikclok creator-info -a crayondraw0   # nickname, allowed visibilities, interactions, maximum video length
 clikclok logout crayondraw0
 ```
+
+`--json` on any command writes one JSON object per line instead of text, e.g.
+`{"event":"progress","percent":42}`; failures are `{"event":"error","message":"..."}` with exit code 1.
+ClikClok GUI uses this.
 
 Every post setting TikTok requires the user to choose has no default. Missing ones are asked for in the
 terminal. When the tool runs without a terminal, a missing setting is an error. The choices offered come
